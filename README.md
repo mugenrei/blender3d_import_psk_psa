@@ -1,3 +1,18 @@
+Blender3D Import psk psa addon (mugenrei's fork, Blender 4.x)
+========================
+This is [matyalatte's version](https://github.com/matyalatte/blender3d_import_psk_psa), updated so it runs on **Blender 4.0 and newer** (tested on 4.5 LTS). Everything else works the same; his tutorial still applies.
+
+### What changed for Blender 4.x
+
+- **Smooth normals:** `use_auto_smooth` is only set before 4.1, where custom normals needed it. 4.1 removed it.
+- **Bone colors:** bone groups were removed in 4.0. On 4.0+ the "Unused bones" and "No children" groups are bone collections, and the bones get the same theme colors.
+- **PSA import:** actions are built with slots (4.4+), which Blender 5.0 requires. Older versions keep the old path.
+- **Scripted PSA import:** `bpy.ops.import_scene.psa(...)` no longer fails on the PSK-only `bSmoothShade` option.
+
+Download the zip from [this fork's releases](https://github.com/mugenrei/blender3d_import_psk_psa/releases) and install it the same way as below. `tests/smoke_test.py` runs the importer on a real model (instructions in the file).
+
+---
+
 Blender3D Import psk psa addon (customized by matyalatte)
 ========================
 I've customized the plugin for UE4 modding.<br>

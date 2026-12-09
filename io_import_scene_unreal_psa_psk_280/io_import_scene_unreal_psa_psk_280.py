@@ -985,7 +985,9 @@ def pskimport(filepath,
         if Normals is not None:
             mesh_data.polygons.foreach_set("use_smooth", [True] * len(mesh_data.polygons))
             mesh_data.normals_split_custom_set_from_vertices(Normals)
-            mesh_data.use_auto_smooth = True
+            if bpy.app.version < (4, 1, 0):
+                # Custom normals need auto smooth before 4.1; 4.1 removed the setting.
+                mesh_data.use_auto_smooth = True
                 
     #===================================================================================================
     # UV. Set.
@@ -1096,7 +1098,26 @@ def pskimport(filepath,
     #===================================================================================================
     # Skeleton. Colorize.
     
-    if bImportbone:
+    if bImportbone and bpy.app.version >= (4, 0, 0):
+
+        collection_unused = armature_data.collections.new("Unused bones")
+        collection_nochild = armature_data.collections.new("No children")
+
+        for psk_bone in psk_bones:
+
+            bone = armature_data.bones[psk_bone.name]
+
+            if psk_bone.have_weight_data:
+
+                if len(psk_bone.children) == 0:
+                    collection_nochild.assign(bone)
+                    bone.color.palette = 'THEME03'
+
+            else:
+                collection_unused.assign(bone)
+                bone.color.palette = 'THEME14'
+
+    elif bImportbone:
     
         bone_group_unused = armature_obj.pose.bone_groups.new(name = "Unused bones")
         bone_group_unused.color_set = 'THEME14'
@@ -1161,6 +1182,17 @@ def pskimport(filepath,
         for f in mesh_data.polygons:
             f.use_smooth = True
     return True
+
+
+def action_fcurves(action, obj):
+    """Where to create F-curves that animate obj; returns (fcurves, slot)."""
+    if not hasattr(action, "slots"):
+        return action.fcurves, None
+    # 4.4+ slotted actions (the only kind in 5.0): F-curves live in a channelbag
+    # for one slot, inside a keyframe strip of a layer.
+    slot = action.slots.new(id_type = 'OBJECT', name = obj.name)
+    strip = action.layers.new("Layer").strips.new(type = 'KEYFRAME')
+    return strip.channelbag(slot, ensure = True).fcurves, slot
 
 
 class class_psa_bone:
@@ -1487,6 +1519,7 @@ def psaimport(filepath,
     
     is_first_action = True
     first_action = None
+    first_slot = None
         
     for counter, (Name, Group, Totalbones, NumRawFrames) in enumerate(Action_List):
         ref_time = time.process_time()
@@ -1497,6 +1530,7 @@ def psaimport(filepath,
             Name = "(%s) %s" % (gen_name_part, Name)
             
         action = bpy.data.actions.new(name = Name)
+        fcurves, slot = action_fcurves(action, armature_obj)
         
         # force print usefull information to console(due to possible long execution)
         print("Action {0:>3d}/{1:<3d} frames: {2:>4d} {3}".format(
@@ -1520,16 +1554,16 @@ def psaimport(filepath,
             pose_bone = psa_bone.pose_bone
             
             data_path = pose_bone.path_from_id("rotation_quaternion")
-            psa_bone.fcurve_quat_w = action.fcurves.new(data_path, index = 0)
-            psa_bone.fcurve_quat_x = action.fcurves.new(data_path, index = 1)
-            psa_bone.fcurve_quat_y = action.fcurves.new(data_path, index = 2)
-            psa_bone.fcurve_quat_z = action.fcurves.new(data_path, index = 3)
+            psa_bone.fcurve_quat_w = fcurves.new(data_path, index = 0)
+            psa_bone.fcurve_quat_x = fcurves.new(data_path, index = 1)
+            psa_bone.fcurve_quat_y = fcurves.new(data_path, index = 2)
+            psa_bone.fcurve_quat_z = fcurves.new(data_path, index = 3)
         
             if not bRotationOnly:
                 data_path = pose_bone.path_from_id("location")
-                psa_bone.fcurve_loc_x = action.fcurves.new(data_path, index = 0)
-                psa_bone.fcurve_loc_y = action.fcurves.new(data_path, index = 1)
-                psa_bone.fcurve_loc_z = action.fcurves.new(data_path, index = 2)
+                psa_bone.fcurve_loc_x = fcurves.new(data_path, index = 0)
+                psa_bone.fcurve_loc_y = fcurves.new(data_path, index = 1)
+                psa_bone.fcurve_loc_z = fcurves.new(data_path, index = 2)
             
             # 1. Pre-add keyframes! \0/
             # 2. Set data: keyframe_points[].co[0..1]
@@ -1670,11 +1704,14 @@ def psaimport(filepath,
 
             # Do not pollute track. Makes other tracks 'visible' through 'empty space'.
             strip.extrapolation = 'NOTHING'
+            if slot is not None:
+                strip.action_slot = slot
 
             nla_track_last_frame += NumRawFrames
 
         if is_first_action:
             first_action = action
+            first_slot = slot
             is_first_action = False
             
         print("Done: %f sec." % (time.process_time() - ref_time))
@@ -1686,6 +1723,8 @@ def psaimport(filepath,
     if not bActionsToTrack:
         if not scene.is_nla_tweakmode:
             armature_obj.animation_data.action = first_action
+            if first_slot is not None:
+                armature_obj.animation_data.action_slot = first_slot
     
     if bUpdateTimelineRange:
 
@@ -2057,6 +2096,7 @@ class IMPORT_OT_psa(bpy.types.Operator, ImportProps):
                     "bReorientBones",
                     "bReorientDirectly",
                     "bToSRGB",
+                    "bSmoothShade",
                     "filter_glob",
                     "files", 
                     "directory"
